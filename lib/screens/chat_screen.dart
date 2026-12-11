@@ -37,6 +37,52 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
+  // Clear conversation after confirmation.
+  Future<void> _clearConversation() async {
+    if (_messages.isEmpty || _isLoading) return;
+
+    final shouldClear = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Clear Conversation?'),
+          content: const Text(
+            'Are you sure you want to delete all messages '
+            'in this conversation? This action cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Clear'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldClear == true && mounted) {
+      setState(() {
+        _messages.clear();
+      });
+
+      _scrollToBottom();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Conversation cleared successfully.'),
+        ),
+      );
+    }
+  }
+
   // Send message to AI
   Future<void> _sendMessage() async {
     final text = _controller.text.trim();
@@ -146,14 +192,21 @@ class _ChatScreenState extends State<ChatScreen> {
         centerTitle: true,
 
         actions: [
+          // Clear conversation button
+          IconButton(
+            tooltip: 'Clear Conversation',
+            onPressed: _messages.isEmpty || _isLoading
+                ? null
+                : _clearConversation,
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+
           // Light / Dark theme toggle
           IconButton(
             tooltip: widget.isDarkMode
                 ? 'Switch to Light Mode'
                 : 'Switch to Dark Mode',
-
             onPressed: widget.onToggleTheme,
-
             icon: Icon(
               widget.isDarkMode
                   ? Icons.light_mode_rounded
