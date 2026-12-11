@@ -4,7 +4,6 @@ import '../models/chat_message.dart';
 import '../services/ai_service.dart';
 import '../widgets/message_bubble.dart';
 
-/// Displays the current conversation and message composer.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -30,11 +29,53 @@ class _ChatScreenState extends State<ChatScreen> {
 
   bool _isLoading = false;
 
+  final List<Map<String, dynamic>> _suggestions = [
+    {
+      'category': 'ARTIFICIAL INTELLIGENCE',
+      'title': 'Explore AI & ML',
+      'description': 'Understand AI, ML and deep learning.',
+      'question': 'Explain Artificial Intelligence, Machine Learning '
+          'and Deep Learning with simple examples.',
+      'icon': Icons.psychology_rounded,
+    },
+    {
+      'category': 'PROGRAMMING',
+      'title': 'Code Assistant',
+      'description': 'Learn programming with practical examples.',
+      'question': 'Teach me Python programming from basics with examples.',
+      'icon': Icons.terminal_rounded,
+    },
+    {
+      'category': 'MATHEMATICS',
+      'title': 'Solve a Problem',
+      'description': 'Understand difficult mathematical concepts.',
+      'question': 'Explain the fundamentals of linear algebra '
+          'with simple examples.',
+      'icon': Icons.functions_rounded,
+    },
+    {
+      'category': 'STUDY PLANNER',
+      'title': 'Plan My Studies',
+      'description': 'Create a productive study schedule.',
+      'question': 'Create an effective weekly study plan for '
+          'an engineering student.',
+      'icon': Icons.auto_awesome_rounded,
+    },
+  ];
+
   @override
   void dispose() {
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  // Send a suggested question.
+  void _sendSuggestedQuestion(String question) {
+    if (_isLoading) return;
+
+    _controller.text = question;
+    _sendMessage();
   }
 
   // Clear conversation after confirmation.
@@ -45,6 +86,7 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
+          icon: const Icon(Icons.delete_outline_rounded),
           title: const Text('Clear Conversation?'),
           content: const Text(
             'Are you sure you want to delete all messages '
@@ -73,8 +115,6 @@ class _ChatScreenState extends State<ChatScreen> {
         _messages.clear();
       });
 
-      _scrollToBottom();
-
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Conversation cleared successfully.'),
@@ -83,7 +123,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  // Send message to AI
+  // Send message to AI.
   Future<void> _sendMessage() async {
     final text = _controller.text.trim();
 
@@ -123,14 +163,14 @@ class _ChatScreenState extends State<ChatScreen> {
         context: chatContext,
       );
 
-      final assistantMessage = ChatMessage(
-        text: reply,
-        isUser: false,
-      );
-
       if (mounted) {
         setState(() {
-          _messages.add(assistantMessage);
+          _messages.add(
+            ChatMessage(
+              text: reply,
+              isUser: false,
+            ),
+          );
         });
       }
     } on AiException catch (error) {
@@ -150,7 +190,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  // Display errors
+  // Display errors.
   Future<void> _showError(String message) async {
     if (!mounted) return;
 
@@ -161,7 +201,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  // Scroll to latest message
+  // Scroll to latest message.
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -188,11 +228,8 @@ class _ChatScreenState extends State<ChatScreen> {
             Text('AI Student Assistant'),
           ],
         ),
-
         centerTitle: true,
-
         actions: [
-          // Clear conversation button
           IconButton(
             tooltip: 'Clear Conversation',
             onPressed: _messages.isEmpty || _isLoading
@@ -200,8 +237,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 : _clearConversation,
             icon: const Icon(Icons.delete_outline_rounded),
           ),
-
-          // Light / Dark theme toggle
           IconButton(
             tooltip: widget.isDarkMode
                 ? 'Switch to Light Mode'
@@ -213,8 +248,6 @@ class _ChatScreenState extends State<ChatScreen> {
                   : Icons.dark_mode_rounded,
             ),
           ),
-
-          // Logout button
           IconButton(
             tooltip: 'Sign out',
             onPressed: widget.onSignOut,
@@ -225,14 +258,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-
+          constraints: const BoxConstraints(maxWidth: 1000),
           child: Column(
             children: [
               Expanded(
                 child: _buildMessages(),
               ),
-
               _buildComposer(colors),
             ],
           ),
@@ -241,7 +272,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  // Message list
+  // Message list.
   Widget _buildMessages() {
     if (_messages.isEmpty) {
       return _emptyState();
@@ -249,28 +280,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return ListView.builder(
       controller: _scrollController,
-
-      padding: const EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        8,
-      ),
-
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       itemCount: _messages.length + (_isLoading ? 1 : 0),
-
       itemBuilder: (context, index) {
         if (index == _messages.length) {
           return const Align(
             alignment: Alignment.centerLeft,
-
             child: Padding(
               padding: EdgeInsets.all(12),
-
               child: SizedBox(
                 width: 24,
                 height: 24,
-
                 child: CircularProgressIndicator(
                   strokeWidth: 3,
                 ),
@@ -286,73 +306,268 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  // Welcome screen
+  // Premium welcome dashboard with suggested questions.
   Widget _emptyState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth > 650 ? 2 : 1;
 
-          children: [
-            Icon(
-              Icons.chat_bubble_outline_rounded,
-              size: 64,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                height: 76,
+                width: 76,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      colors.primary,
+                      colors.tertiary,
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: colors.primary.withValues(alpha: 0.25),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 38,
+                  color: colors.onPrimary,
+                ),
+              ),
 
-            const SizedBox(height: 16),
+              const SizedBox(height: 24),
 
-            Text(
-              'How can I help you learn today?',
-              style: Theme.of(context).textTheme.titleLarge,
-              textAlign: TextAlign.center,
-            ),
+              Text(
+                'YOUR PERSONAL LEARNING COMPANION',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 2,
+                ),
+              ),
 
-            const SizedBox(height: 8),
+              const SizedBox(height: 12),
 
-            const Text(
-              'Ask me to explain a concept, solve a problem, or make a study plan.',
-              textAlign: TextAlign.center,
-            ),
-          ],
+              Text(
+                'What would you like\\nto learn today?',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  height: 1.2,
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              Text(
+                'Explore concepts, solve problems and discover '
+                'new ideas with your AI learning assistant.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
+
+              const SizedBox(height: 32),
+
+              Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome,
+                    color: colors.primary,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'EXPLORE SUGGESTIONS',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 16),
+
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _suggestions.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 14,
+                  mainAxisSpacing: 14,
+                  mainAxisExtent: 145,
+                ),
+                itemBuilder: (context, index) {
+                  final suggestion = _suggestions[index];
+
+                  return _suggestionCard(
+                    suggestion: suggestion,
+                    colors: colors,
+                    theme: theme,
+                  );
+                },
+              ),
+
+              const SizedBox(height: 20),
+
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.bolt_rounded,
+                    size: 16,
+                    color: colors.tertiary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Powered by AI • Built for learning',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // Individual suggestion card.
+  Widget _suggestionCard({
+    required Map<String, dynamic> suggestion,
+    required ColorScheme colors,
+    required ThemeData theme,
+  }) {
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: colors.outlineVariant.withValues(alpha: 0.65),
+        ),
+      ),
+      child: InkWell(
+        onTap: () => _sendSuggestedQuestion(
+          suggestion['question'] as String,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                height: 48,
+                width: 48,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  suggestion['icon'] as IconData,
+                  color: colors.onPrimaryContainer,
+                  size: 25,
+                ),
+              ),
+
+              const SizedBox(width: 14),
+
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      suggestion['category'] as String,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+
+                    const SizedBox(height: 6),
+
+                    Text(
+                      suggestion['title'] as String,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const SizedBox(height: 4),
+
+                    Text(
+                      suggestion['description'] as String,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 15,
+                color: colors.primary,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  // Message input
+  // Message input.
   Widget _buildComposer(ColorScheme colors) {
     return SafeArea(
       top: false,
-
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          16,
-          8,
-          16,
-          16,
-        ),
-
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
-
           children: [
             Expanded(
               child: TextField(
                 controller: _controller,
-
                 minLines: 1,
                 maxLines: 5,
-
                 textInputAction: TextInputAction.send,
-
                 onSubmitted: (_) => _sendMessage(),
-
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'Ask a study question...',
-                  prefixIcon: Icon(Icons.edit_outlined),
+                  prefixIcon: const Icon(Icons.edit_outlined),
+                  filled: true,
+                  fillColor: colors.surfaceContainerHighest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
             ),
@@ -362,21 +577,15 @@ class _ChatScreenState extends State<ChatScreen> {
             SizedBox(
               height: 52,
               width: 52,
-
               child: FilledButton(
                 onPressed: _isLoading ? null : _sendMessage,
-
                 style: FilledButton.styleFrom(
                   padding: EdgeInsets.zero,
-
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
-
-                child: const Icon(
-                  Icons.send_rounded,
-                ),
+                child: const Icon(Icons.send_rounded),
               ),
             ),
           ],
