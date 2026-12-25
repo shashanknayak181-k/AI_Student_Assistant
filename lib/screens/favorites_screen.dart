@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/favorite_message.dart';
 import '../services/favorites_service.dart';
+import '../widgets/favorite_card.dart';
 
 class FavoritesScreen extends StatefulWidget {
   const FavoritesScreen({super.key});
@@ -19,6 +19,20 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
   String _selectedCollection = 'All';
 
+  late final Stream<List<FavoriteMessage>> _favoritesStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _favoritesStream = _service.watchFavorites();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _editFavorite(FavoriteMessage favorite) async {
     final noteController = TextEditingController(
       text: favorite.note,
@@ -32,28 +46,44 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Organise favourite'),
+          icon: const Icon(
+            Icons.auto_awesome_rounded,
+            size: 30,
+          ),
+          title: const Text('Organise Favourite'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: collectionController,
-                  decoration: const InputDecoration(
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
                     labelText: 'Collection',
-                    hintText: 'e.g. Exam Preparation',
-                    prefixIcon: Icon(Icons.folder_outlined),
+                    hintText: 'Exam Preparation',
+                    prefixIcon: const Icon(
+                      Icons.folder_outlined,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 TextField(
                   controller: noteController,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Personal note',
-                    hintText: 'Add your own study notes...',
+                  maxLines: 5,
+                  maxLength: 1000,
+                  decoration: InputDecoration(
+                    labelText: 'Personal Study Note',
+                    hintText: 'Write your important notes here...',
                     alignLabelWithHint: true,
-                    prefixIcon: Icon(Icons.edit_note_rounded),
+                    prefixIcon: const Icon(
+                      Icons.edit_note_rounded,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                 ),
               ],
@@ -61,12 +91,17 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
               child: const Text('Cancel'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Save changes'),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              icon: const Icon(Icons.save_rounded),
+              label: const Text('Save'),
             ),
           ],
         );
@@ -83,10 +118,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
         if (!mounted) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Favourite updated.')),
-        );
+        _showMessage('Favourite updated successfully.');
       } catch (error) {
+        if (!mounted) return;
         _showError(error);
       }
     }
@@ -98,22 +132,38 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   Future<void> _deleteFavorite(FavoriteMessage favorite) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove favourite?'),
-        content: const Text(
-          'This response will be removed from your saved favourites.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+      builder: (dialogContext) {
+        return AlertDialog(
+          icon: Icon(
+            Icons.delete_outline_rounded,
+            color: Theme.of(dialogContext).colorScheme.error,
+            size: 32,
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Remove'),
+          title: const Text('Remove Favourite?'),
+          content: const Text(
+            'This saved response will be permanently removed '
+            'from your favourites.',
           ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor:
+                    Theme.of(dialogContext).colorScheme.error,
+              ),
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Remove'),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirmed != true) return;
@@ -123,176 +173,252 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Favourite removed.')),
-      );
+      _showMessage('Favourite removed.');
     } catch (error) {
+      if (!mounted) return;
       _showError(error);
     }
   }
 
-  Future<void> _copyResponse(String response) async {
-    await Clipboard.setData(
-      ClipboardData(text: response),
-    );
-
-    if (!mounted) return;
-
+  void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Response copied.')),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 
   void _showError(Object error) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Something went wrong: $error')),
+      SnackBar(
+        content: Text('Operation failed: $error'),
+        backgroundColor: Theme.of(context).colorScheme.error,
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 
-  Widget _buildFavoriteCard(FavoriteMessage favorite) {
+  List<FavoriteMessage> _filterFavorites(
+    List<FavoriteMessage> favorites,
+  ) {
+    final query = _searchController.text.trim().toLowerCase();
+
+    return favorites.where((favorite) {
+      final matchesCollection =
+          _selectedCollection == 'All' ||
+          favorite.collection == _selectedCollection;
+
+      final matchesSearch =
+          favorite.message.toLowerCase().contains(query) ||
+          favorite.subject.toLowerCase().contains(query) ||
+          favorite.studyMode.toLowerCase().contains(query) ||
+          favorite.note.toLowerCase().contains(query);
+
+      return matchesCollection && matchesSearch;
+    }).toList();
+  }
+
+  Widget _buildHeader(
+    BuildContext context,
+    List<FavoriteMessage> favorites,
+  ) {
     final colors = Theme.of(context).colorScheme;
 
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 14),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: colors.outlineVariant.withValues(alpha: 0.5),
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            colors.primaryContainer,
+            colors.surfaceContainerHighest,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
+        borderRadius: BorderRadius.circular(22),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.star_rounded,
-                  color: Colors.amber.shade700,
-                  size: 23,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    favorite.subject,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  onSelected: (value) {
-                    if (value == 'edit') {
-                      _editFavorite(favorite);
-                    } else if (value == 'delete') {
-                      _deleteFavorite(favorite);
-                    } else if (value == 'copy') {
-                      _copyResponse(favorite.response);
-                    }
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: 'copy',
-                      child: ListTile(
-                        leading: Icon(Icons.copy_rounded),
-                        title: Text('Copy response'),
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'edit',
-                      child: ListTile(
-                        leading: Icon(Icons.edit_note_rounded),
-                        title: Text('Edit notes'),
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: ListTile(
-                        leading: Icon(Icons.delete_outline_rounded),
-                        title: Text('Remove favourite'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+      child: Row(
+        children: [
+          Container(
+            height: 58,
+            width: 58,
+            decoration: BoxDecoration(
+              color: colors.surface.withValues(alpha: 0.75),
+              borderRadius: BorderRadius.circular(18),
             ),
-
-            const SizedBox(height: 10),
-
-            Text(
-              favorite.question,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+            child: const Icon(
+              Icons.star_rounded,
+              color: Colors.amber,
+              size: 34,
             ),
-
-            const SizedBox(height: 12),
-
-            Text(
-              favorite.response,
-              maxLines: 7,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    height: 1.5,
-                  ),
-            ),
-
-            const SizedBox(height: 14),
-
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                Chip(
-                  avatar: const Icon(Icons.folder_outlined, size: 16),
-                  label: Text(favorite.collection),
-                  visualDensity: VisualDensity.compact,
-                ),
-                Chip(
-                  avatar: const Icon(Icons.school_outlined, size: 16),
-                  label: Text(favorite.studyMode),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-
-            if (favorite.note.isNotEmpty) ...[
-              const Divider(height: 24),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'MY NOTE\n${favorite.note}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        height: 1.5,
-                      ),
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 10),
-
-            Row(
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Saved ${favorite.createdAt.day}/${favorite.createdAt.month}/${favorite.createdAt.year}',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                  'Your Knowledge Library',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
                       ),
                 ),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: () => _editFavorite(favorite),
-                  icon: const Icon(Icons.edit_note_rounded),
-                  label: const Text('Organise'),
+                const SizedBox(height: 5),
+                Text(
+                  'Keep your most useful AI explanations organised.',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            children: [
+              Text(
+                '${favorites.length}',
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+              Text(
+                'SAVED',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearch() {
+    final colors = Theme.of(context).colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
+      child: TextField(
+        controller: _searchController,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'Search your saved knowledge...',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _searchController.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() {});
+                  },
+                  icon: const Icon(Icons.close_rounded),
+                ),
+          filled: true,
+          fillColor: colors.surfaceContainerHighest.withValues(
+            alpha: 0.5,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(17),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCollections(
+    List<FavoriteMessage> favorites,
+  ) {
+    final collections = <String>{
+      'All',
+      ...favorites.map((favorite) => favorite.collection),
+    }.toList()
+      ..sort((a, b) {
+        if (a == 'All') return -1;
+        if (b == 'All') return 1;
+        return a.compareTo(b);
+      });
+
+    if (!collections.contains(_selectedCollection)) {
+      _selectedCollection = 'All';
+    }
+
+    return SizedBox(
+      height: 48,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        scrollDirection: Axis.horizontal,
+        itemCount: collections.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final collection = collections[index];
+
+          return ChoiceChip(
+            avatar: collection == 'All'
+                ? const Icon(Icons.grid_view_rounded, size: 16)
+                : const Icon(Icons.folder_outlined, size: 16),
+            label: Text(collection),
+            selected: _selectedCollection == collection,
+            onSelected: (_) {
+              setState(() {
+                _selectedCollection = collection;
+              });
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildEmptyState({
+    required bool hasFavorites,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(30),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 100,
+              width: 100,
+              decoration: BoxDecoration(
+                color: colors.primaryContainer.withValues(alpha: 0.65),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                hasFavorites
+                    ? Icons.search_off_rounded
+                    : Icons.star_border_rounded,
+                size: 52,
+                color: colors.primary,
+              ),
+            ),
+            const SizedBox(height: 22),
+            Text(
+              hasFavorites
+                  ? 'No matching responses'
+                  : 'Your library is waiting!',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              hasFavorites
+                  ? 'Try another search or select a different collection.'
+                  : 'Save useful AI responses using the star button '
+                      'in your conversation.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.5,
+                  ),
             ),
           ],
         ),
@@ -301,21 +427,16 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
     return Scaffold(
       appBar: AppBar(
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.star_rounded, color: Colors.amber),
+            Icon(
+              Icons.auto_awesome_rounded,
+              color: Colors.amber,
+            ),
             SizedBox(width: 9),
             Text('My Favourites'),
           ],
@@ -323,150 +444,135 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         centerTitle: true,
       ),
       body: StreamBuilder<List<FavoriteMessage>>(
-        stream: _service.watchFavorites(),
+        stream: _favoritesStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(
               child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Unable to load favourites.\n${snapshot.error}',
-                  textAlign: TextAlign.center,
+                padding: const EdgeInsets.all(25),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.cloud_off_rounded,
+                      size: 55,
+                    ),
+                    const SizedBox(height: 15),
+                    const Text(
+                      'Unable to load your favourites.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${snapshot.error}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 15),
+                    FilledButton.icon(
+                      onPressed: () {
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Try again'),
+                    ),
+                  ],
                 ),
               ),
             );
           }
 
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const Center(
               child: CircularProgressIndicator(),
             );
           }
 
-          final allFavorites = snapshot.data ?? [];
+          final favorites = snapshot.data ?? [];
 
-          final collections = <String>{
-            'All',
-            ...allFavorites.map((item) => item.collection),
-          }.toList();
-
-          final query = _searchController.text.toLowerCase();
-
-          final filtered = allFavorites.where((favorite) {
-            final matchesSearch =
-                favorite.question.toLowerCase().contains(query) ||
-                favorite.response.toLowerCase().contains(query) ||
-                favorite.subject.toLowerCase().contains(query) ||
-                favorite.note.toLowerCase().contains(query);
-
-            final matchesCollection =
-                _selectedCollection == 'All' ||
-                favorite.collection == _selectedCollection;
-
-            return matchesSearch && matchesCollection;
-          }).toList();
+          final filteredFavorites = _filterFavorites(favorites);
 
           return Column(
             children: [
+              _buildHeader(context, favorites),
+              _buildSearch(),
+              _buildCollections(favorites),
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Search saved responses...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _searchController.text.isEmpty
-                        ? null
-                        : IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() {});
-                            },
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                    filled: true,
-                    fillColor: colors.surfaceContainerHighest.withValues(
-                      alpha: 0.45,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
-
-              SizedBox(
-                height: 48,
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: collections.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final collection = collections[index];
-
-                    return ChoiceChip(
-                      label: Text(collection),
-                      selected: _selectedCollection == collection,
-                      onSelected: (_) {
-                        setState(() {
-                          _selectedCollection = collection;
-                        });
-                      },
-                    );
-                  },
-                ),
-              ),
-
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
                 child: Row(
                   children: [
+                    Expanded(
+                      child: Text(
+                        'SAVED RESPONSES',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.1,
+                            ),
+                      ),
+                    ),
                     Text(
-                      '${filtered.length} saved responses',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                      '${filteredFavorites.length} results',
+                      style: Theme.of(context).textTheme.labelMedium,
                     ),
                   ],
                 ),
               ),
-
               Expanded(
-                child: filtered.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.star_border_rounded,
-                              size: 70,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              allFavorites.isEmpty
-                                  ? 'No favourites yet'
-                                  : 'No matching favourites',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              allFavorites.isEmpty
-                                  ? 'Save useful AI responses to find them here.'
-                                  : 'Try another search or collection.',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
+                child: filteredFavorites.isEmpty
+                    ? _buildEmptyState(
+                        hasFavorites: favorites.isNotEmpty,
                       )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          return _buildFavoriteCard(filtered[index]);
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isWide = constraints.maxWidth > 850;
+
+                          if (isWide) {
+                            return GridView.builder(
+                              padding: const EdgeInsets.fromLTRB(
+                                18,
+                                10,
+                                18,
+                                25,
+                              ),
+                              gridDelegate:
+                                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 570,
+                                mainAxisExtent: 380,
+                                crossAxisSpacing: 16,
+                                mainAxisSpacing: 16,
+                              ),
+                              itemCount: filteredFavorites.length,
+                              itemBuilder: (context, index) {
+                                final favorite = filteredFavorites[index];
+
+                                return FavoriteCard(
+                                  favorite: favorite,
+                                  onEdit: () => _editFavorite(favorite),
+                                  onDelete: () => _deleteFavorite(favorite),
+                                );
+                              },
+                            );
+                          }
+
+                          return ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(
+                              18,
+                              10,
+                              18,
+                              25,
+                            ),
+                            itemCount: filteredFavorites.length,
+                            itemBuilder: (context, index) {
+                              final favorite = filteredFavorites[index];
+
+                              return FavoriteCard(
+                                favorite: favorite,
+                                onEdit: () => _editFavorite(favorite),
+                                onDelete: () => _deleteFavorite(favorite),
+                              );
+                            },
+                          );
                         },
                       ),
               ),

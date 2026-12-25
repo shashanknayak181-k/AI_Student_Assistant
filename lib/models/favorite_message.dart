@@ -24,15 +24,28 @@ class FavoriteMessage {
   ) {
     final data = document.data() ?? {};
 
+    final timestamp = data['createdAt'];
+
+    DateTime createdAt;
+
+    if (timestamp is Timestamp) {
+      createdAt = timestamp.toDate();
+    } else if (timestamp is DateTime) {
+      createdAt = timestamp;
+    } else {
+      createdAt = DateTime.now();
+    }
+
     return FavoriteMessage(
       id: document.id,
-      message: data['message'] as String? ?? '',
+      message: data['message'] as String? ??
+          data['response'] as String? ??
+          '',
       subject: data['subject'] as String? ?? 'General',
       studyMode: data['studyMode'] as String? ?? 'Learn Mode',
       note: data['note'] as String? ?? '',
       collection: data['collection'] as String? ?? 'General',
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate() ??
-          DateTime.now(),
+      createdAt: createdAt,
     );
   }
 

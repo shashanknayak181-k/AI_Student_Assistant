@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-
 import '../models/chat_message.dart';
 import '../services/ai_service.dart';
 import '../services/favorites_service.dart';
 import '../widgets/message_bubble.dart';
+import '../widgets/loading_indicator.dart' as royal_doll;
 import 'favorites_screen.dart';
 
 class _RequestDetails {
@@ -46,8 +46,6 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final Map<int, _RequestDetails> _requestDetails = {};
   final Set<int> _failedMessageIndexes = {};
-
-  // Maps the current chat response index to its Firestore favourite ID.
   final Map<int, String> _favoriteIds = {};
 
   bool _isLoading = false;
@@ -372,7 +370,6 @@ $question''';
     );
   }
 
-  // C11: Save or remove an AI response from Firebase.
   Future<void> _toggleFavorite(int index) async {
     if (index < 0 ||
         index >= _messages.length ||
@@ -434,7 +431,6 @@ $question''';
     }
   }
 
-  // C11: Open saved responses.
   Future<void> _openFavorites() async {
     await Navigator.push(
       context,
@@ -750,38 +746,9 @@ $question''';
     );
   }
 
+  // C7: Display the existing Royal Doll Lottie loading animation.
   Widget _buildLoadingIndicator() {
-    final colors = Theme.of(context).colorScheme;
-
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 10),
-        padding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 13,
-        ),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: 18,
-              width: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: colors.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text('AI is thinking...'),
-          ],
-        ),
-      ),
-    );
+    return const royal_doll.LoadingIndicator();
   }
 
   Widget _emptyState() {

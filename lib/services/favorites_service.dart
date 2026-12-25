@@ -4,16 +4,22 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/favorite_message.dart';
 
 class FavoritesService {
-  final FirebaseFirestore _firestore =
-      FirebaseFirestore.instance;
+  FavoritesService({
+    FirebaseFirestore? firestore,
+    FirebaseAuth? auth,
+  })  : _firestore = firestore ?? FirebaseFirestore.instance,
+        _auth = auth ?? FirebaseAuth.instance;
 
-  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore;
+  final FirebaseAuth _auth;
 
   CollectionReference<Map<String, dynamic>> get _favorites {
     final user = _auth.currentUser;
 
     if (user == null) {
-      throw Exception('Please sign in to access favourites.');
+      throw StateError(
+        'Please sign in to access your favourites.',
+      );
     }
 
     return _firestore
@@ -28,23 +34,52 @@ class FavoritesService {
     required String subject,
     required String studyMode,
   }) async {
-    final existing = await _favorites
-        .where('response', isEqualTo: response)
+    final message = response.trim();
+
+    if (message.isEmpty) {
+      throw ArgumentError('Cannot save an empty response.');
+    }
+
+    final favorites = _favorites;
+
+    // Check existing documents using the original model.
+    final existingMessage = await favorites
+        .where('message', isEqualTo: message)
         .limit(1)
         .get();
 
-    if (existing.docs.isNotEmpty) {
-      return existing.docs.first.id;
+    if (existingMessage.docs.isNotEmpty) {
+      return existingMessage.docs.first.id;
     }
 
-    final document = await _favorites.add({
-      'question': question,
-      'response': response,
-      'subject': subject,
-      'studyMode': studyMode,
-      'note': '',
-      'collection': 'General',
-      'createdAt': FieldValue.serverTimestamp(),
+    // Check documents created by the earlier implementation.
+    final existingResponse = await favorites
+        .where('response', isEqualTo: message)
+        .limit(1)
+        .get();
+
+    if (existingResponse.docs.isNotEmpty) {
+      return existingResponse.docs.first.id;
+    }
+
+    // Generate a Firestore document ID.
+    final document = favorites.doc();
+
+    await _firestore.runTransaction((transaction) async {
+      final existing = await transaction.get(document);
+
+      if (existing.exists) return;
+
+      transaction.set(document, {
+        'message': message,
+        'question': question.trim(),
+        'subject': subject,
+        'studyMode': studyMode,
+        'note': '',
+        'collection': 'General',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     });
 
     return document.id;
@@ -55,25 +90,22 @@ class FavoritesService {
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map((snapshot) {
-      return snapshot.docs.map((document) {
-        final data = document.data();
-
-        final timestamp = data['createdAt'];
-
-        return FavoriteMessage(
-          id: document.id,
-          question: data['question'] as String? ?? '',
-          response: data['response'] as String? ?? '',
-          subject: data['subject'] as String? ?? 'General',
-          studyMode: data['studyMode'] as String? ?? 'Learn Mode',
-          note: data['note'] as String? ?? '',
-          collection: data['collection'] as String? ?? 'General',
-          createdAt: timestamp is Timestamp
-              ? timestamp.toDate()
-              : DateTime.now(),
-        );
-      }).toList();
+      return snapshot.docs
+          .map(FavoriteMessage.fromFirestore)
+          .where((favorite) => favorite.message.isNotEmpty)
+          .toList();
     });
+  }
+
+  Future<List<FavoriteMessage>> getFavorites() async {
+    final snapshot = await _favorites
+        .orderBy('createdAt', descending: true)
+        .get();
+
+    return snapshot.docs
+        .map(FavoriteMessage.fromFirestore)
+        .where((favorite) => favorite.message.isNotEmpty)
+        .toList();
   }
 
   Future<void> updateFavorite({
@@ -86,6 +118,7 @@ class FavoritesService {
       'collection': collection.trim().isEmpty
           ? 'General'
           : collection.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
@@ -94,11 +127,22 @@ class FavoritesService {
   }
 
   Future<bool> isFavorite(String response) async {
+    final message = response.trim();
+
+    if (message.isEmpty) return false;
+
     final result = await _favorites
-        .where('response', isEqualTo: response)
+        .where('message', isEqualTo: message)
         .limit(1)
         .get();
 
-    return result.docs.isNotEmpty;
+    if (result.docs.isNotEmpty) return true;
+
+    final legacyResult = await _favorites
+        .where('response', isEqualTo: message)
+        .limit(1)
+        .get();
+
+    return legacyResult.docs.isNotEmpty;
   }
 }
