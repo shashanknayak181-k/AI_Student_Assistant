@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 import '../models/favorite_message.dart';
 
@@ -7,7 +8,11 @@ class FavoritesService {
   FavoritesService({
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
-  })  : _firestore = firestore ?? FirebaseFirestore.instance,
+  })  : _firestore = firestore ??
+            FirebaseFirestore.instanceFor(
+              app: Firebase.app(),
+              databaseId: 'default',
+            ),
         _auth = auth ?? FirebaseAuth.instance;
 
   final FirebaseFirestore _firestore;
@@ -42,7 +47,6 @@ class FavoritesService {
 
     final favorites = _favorites;
 
-    // Check existing documents using the original model.
     final existingMessage = await favorites
         .where('message', isEqualTo: message)
         .limit(1)
@@ -52,7 +56,6 @@ class FavoritesService {
       return existingMessage.docs.first.id;
     }
 
-    // Check documents created by the earlier implementation.
     final existingResponse = await favorites
         .where('response', isEqualTo: message)
         .limit(1)
@@ -62,7 +65,6 @@ class FavoritesService {
       return existingResponse.docs.first.id;
     }
 
-    // Generate a Firestore document ID.
     final document = favorites.doc();
 
     await _firestore.runTransaction((transaction) async {

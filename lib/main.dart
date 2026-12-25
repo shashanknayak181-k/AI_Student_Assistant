@@ -32,7 +32,13 @@ Future<void> main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  debugPrint(
+  'CONNECTED FIREBASE PROJECT: ${Firebase.app().options.projectId}',
+);
 
+debugPrint(
+  'FIREBASE APP NAME: ${Firebase.app().name}',
+);
   runApp(const StudentAssistantApp());
 }
 
