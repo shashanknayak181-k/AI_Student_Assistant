@@ -1,14 +1,27 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/chat_message.dart';
 
 class MessageBubble extends StatelessWidget {
-  const MessageBubble({super.key, required this.message});
+  const MessageBubble({
+    super.key,
+    required this.message,
+    this.onEdit,
+    this.onRetry,
+    this.onFavorite,
+    this.isFavorite = false,
+    this.isError = false,
+  });
 
   final ChatMessage message;
+  final VoidCallback? onEdit;
+  final VoidCallback? onRetry;
+  final VoidCallback? onFavorite;
 
-  // Copy AI response to clipboard.
+  final bool isFavorite;
+  final bool isError;
+
   Future<void> _copyMessage(BuildContext context) async {
     await Clipboard.setData(
       ClipboardData(text: message.text),
@@ -18,37 +31,13 @@ class MessageBubble extends StatelessWidget {
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Copied to clipboard!'),
+        content: Text('Copied to clipboard'),
         duration: Duration(seconds: 2),
       ),
     );
   }
 
-  // Format timestamp.
   String _formatTimestamp(DateTime timestamp) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final messageDate = DateTime(
-      timestamp.year,
-      timestamp.month,
-      timestamp.day,
-    );
-
-    final difference = today.difference(messageDate).inDays;
-
-    String dateLabel;
-
-    if (difference == 0) {
-      dateLabel = 'Today';
-    } else if (difference == 1) {
-      dateLabel = 'Yesterday';
-    } else {
-      dateLabel =
-          '${timestamp.day.toString().padLeft(2, '0')}/'
-          '${timestamp.month.toString().padLeft(2, '0')}/'
-          '${timestamp.year}';
-    }
-
     final hour = timestamp.hour % 12 == 0
         ? 12
         : timestamp.hour % 12;
@@ -57,110 +46,224 @@ class MessageBubble extends StatelessWidget {
 
     final period = timestamp.hour >= 12 ? 'PM' : 'AM';
 
-    return '$dateLabel • $hour:$minute $period';
+    return '$hour:$minute $period';
   }
 
   @override
   Widget build(BuildContext context) {
-    final alignment = message.isUser
-        ? Alignment.centerRight
-        : Alignment.centerLeft;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
-    final colors = Theme.of(context).colorScheme;
+    final isUser = message.isUser;
 
-    final color = message.isUser
-        ? colors.primaryContainer
-        : colors.surfaceContainerHighest;
+    final bubbleColor = isError
+        ? colors.errorContainer
+        : isUser
+            ? colors.primary
+            : colors.surfaceContainerHighest;
 
-    return Align(
-      alignment: alignment,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width > 700
-              ? 620
-              : 300,
-        ),
-        child: Column(
-          crossAxisAlignment: message.isUser
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 5),
-              padding: const EdgeInsets.symmetric(
-                vertical: 11,
-                horizontal: 14,
-              ),
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(message.isUser ? 18 : 4),
-                  bottomRight: Radius.circular(message.isUser ? 4 : 18),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    message.text,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: message.isUser
-                          ? colors.onPrimaryContainer
-                          : colors.onSurfaceVariant,
-                    ),
+    final textColor = isError
+        ? colors.onErrorContainer
+        : isUser
+            ? colors.onPrimary
+            : colors.onSurface;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Align(
+        alignment: isUser
+            ? Alignment.centerRight
+            : Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.of(context).size.width * 0.78,
+          ),
+          child: Column(
+            crossAxisAlignment: isUser
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 13, 12, 10),
+                decoration: BoxDecoration(
+                  color: bubbleColor,
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(20),
+                    topRight: const Radius.circular(20),
+                    bottomLeft: Radius.circular(isUser ? 20 : 5),
+                    bottomRight: Radius.circular(isUser ? 5 : 20),
                   ),
+                  border: isError
+                      ? Border.all(
+                          color: colors.error.withValues(alpha: 0.35),
+                        )
+                      : null,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isError) ...[
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            color: textColor,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            'Request failed',
+                            style: TextStyle(
+                              color: textColor,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                    ],
 
-                  // Copy button for AI responses only.
-                  if (!message.isUser) ...[
-                    const SizedBox(height: 6),
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: IconButton(
-                        tooltip: 'Copy response',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _copyMessage(context),
-                        icon: Icon(
-                          Icons.copy_rounded,
-                          size: 18,
-                          color: colors.onSurfaceVariant,
-                        ),
+                    SelectableText(
+                      message.text,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 15,
+                        height: 1.5,
                       ),
                     ),
-                  ],
-                ],
-              ),
-            ),
 
-            // Message timestamp.
-            Padding(
-              padding: const EdgeInsets.only(
-                left: 8,
-                right: 8,
-                bottom: 8,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.access_time_rounded,
-                    size: 11,
-                    color: colors.onSurfaceVariant.withValues(alpha: 0.65),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    _formatTimestamp(message.timestamp),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant.withValues(alpha: 0.75),
-                      fontSize: 10,
+                    const SizedBox(height: 5),
+
+                    Wrap(
+                      spacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (!isUser && !isError)
+                          IconButton(
+                            tooltip: 'Copy response',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            onPressed: () => _copyMessage(context),
+                            icon: Icon(
+                              Icons.copy_rounded,
+                              size: 16,
+                              color: textColor.withValues(alpha: 0.75),
+                            ),
+                          ),
+
+                        if (!isUser && !isError && onFavorite != null)
+                          IconButton(
+                            tooltip: isFavorite
+                                ? 'Remove from favourites'
+                                : 'Add to favourites',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            onPressed: onFavorite,
+                            icon: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 300),
+                              transitionBuilder: (child, animation) {
+                                return ScaleTransition(
+                                  scale: animation,
+                                  child: RotationTransition(
+                                    turns: animation,
+                                    child: child,
+                                  ),
+                                );
+                              },
+                              child: Icon(
+                                isFavorite
+                                    ? Icons.star_rounded
+                                    : Icons.star_border_rounded,
+                                key: ValueKey(isFavorite),
+                                size: 23,
+                                color: isFavorite
+                                    ? Colors.amber
+                                    : textColor.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ),
+
+                        if (onEdit != null)
+                          IconButton(
+                            tooltip: 'Edit question',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            onPressed: onEdit,
+                            icon: Icon(
+                              Icons.edit_rounded,
+                              size: 17,
+                              color: textColor.withValues(alpha: 0.8),
+                            ),
+                          ),
+
+                        if (onRetry != null && !isError)
+                          IconButton(
+                            tooltip: 'Regenerate response',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            onPressed: onRetry,
+                            icon: Icon(
+                              Icons.refresh_rounded,
+                              size: 18,
+                              color: textColor.withValues(alpha: 0.8),
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                ],
+
+                    if (isError && onRetry != null)
+                      SizedBox(
+                        height: 36,
+                        child: TextButton.icon(
+                          onPressed: onRetry,
+                          icon: const Icon(
+                            Icons.refresh_rounded,
+                            size: 17,
+                          ),
+                          label: const Text('Retry'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: textColor,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+
+              Padding(
+                padding: const EdgeInsets.only(
+                  top: 5,
+                  left: 5,
+                  right: 5,
+                ),
+                child: Text(
+                  _formatTimestamp(message.timestamp),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
