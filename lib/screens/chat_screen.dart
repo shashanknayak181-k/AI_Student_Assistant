@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/chat_message.dart';
+import '../models/conversation.dart';
 import '../services/ai_service.dart';
 import '../services/favorites_service.dart';
+import '../services/conversation_service.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/loading_indicator.dart' as royal_doll;
 import 'favorites_screen.dart';
@@ -57,6 +59,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final _aiService = AiService();
   final _favoritesService = FavoritesService();
+  final _conversationService = ConversationService();
+
+  String? _currentConversationId;
+  bool _isHistoryLoading = false;
 
   final List<ChatMessage> _messages = [];
 
@@ -65,6 +71,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final Map<int, String> _favoriteIds = {};
 
   bool _isLoading = false;
+  bool _isWaitingForFirstToken = false;
 
   String _selectedSubject = 'General';
   String _selectedStudyMode = 'Learn Mode';
@@ -322,6 +329,231 @@ class _ChatScreenState extends State<ChatScreen> {
     _focusNode.requestFocus();
   }
 
+  // C15: Start a fresh, unsaved conversation. It is created in Firestore
+  // when the first message is sent, so empty chats do not create documents.
+  void _startNewChat() {
+    if (_isLoading) return;
+    setState(() {
+      _currentConversationId = null;
+      _messages.clear();
+      _requestDetails.clear();
+      _failedMessageIndexes.clear();
+      _favoriteIds.clear();
+      _messageKeys.clear();
+      _searchMatches.clear();
+      _currentSearchMatch = -1;
+      _searchController.clear();
+      _controller.clear();
+      _isSearchVisible = false;
+      _selectedSubject = 'General';
+      _selectedStudyMode = 'Learn Mode';
+    });
+  }
+
+  Future<String> _ensureConversation(String firstQuestion) async {
+    if (_currentConversationId != null) return _currentConversationId!;
+    final id = await _conversationService.createConversation(
+      title: firstQuestion.length > 45
+          ? '${firstQuestion.substring(0, 45)}...'
+          : firstQuestion,
+      subject: _selectedSubject,
+      studyMode: _selectedStudyMode,
+    );
+    if (mounted) setState(() => _currentConversationId = id);
+    return id;
+  }
+
+  Future<void> _persistMessage({
+    required ChatMessage message,
+    required String conversationId,
+    required String subject,
+    required String studyMode,
+    String question = '',
+    bool isError = false,
+  }) async {
+    try {
+      await _conversationService.saveMessage(
+        conversationId: conversationId,
+        message: message,
+        subject: subject,
+        studyMode: studyMode,
+        question: question,
+        isError: isError,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save conversation: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openConversation(Conversation conversation) async {
+    if (_isLoading || _isHistoryLoading) return;
+    setState(() => _isHistoryLoading = true);
+    try {
+      final loaded = await _conversationService.loadMessages(conversation.id);
+      if (!mounted) return;
+      setState(() {
+        _currentConversationId = conversation.id;
+        _messages
+          ..clear()
+          ..addAll(loaded);
+        _requestDetails.clear();
+        _failedMessageIndexes.clear();
+        _favoriteIds.clear();
+        _messageKeys.clear();
+        _searchMatches.clear();
+        _currentSearchMatch = -1;
+        _searchController.clear();
+        _controller.clear();
+        _selectedSubject = _subjects.contains(conversation.subject)
+            ? conversation.subject : 'General';
+        _selectedStudyMode = _studyModes.containsKey(conversation.studyMode)
+            ? conversation.studyMode : 'Learn Mode';
+        for (var i = 0; i < loaded.length; i++) {
+          final message = loaded[i];
+          if (!message.isUser && message.question.isNotEmpty) {
+            _requestDetails[i] = _RequestDetails(
+              question: message.question,
+              subject: message.subject,
+              studyMode: message.studyMode,
+            );
+          }
+          if (message.isError) _failedMessageIndexes.add(i);
+        }
+      });
+      if (MediaQuery.of(context).size.width < 900) {
+        Navigator.of(context).maybePop();
+      }
+      _scrollToBottom();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open conversation: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isHistoryLoading = false);
+    }
+  }
+
+  Future<void> _deleteConversation(Conversation conversation) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete conversation?'),
+        content: Text('Delete "${conversation.title}" and all its messages?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _conversationService.deleteConversation(conversation.id);
+      if (_currentConversationId == conversation.id) _startNewChat();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Conversation deleted.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete conversation: $error')),
+        );
+      }
+    }
+  }
+
+  Widget _buildHistoryPanel() {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 280,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(right: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+            child: FilledButton.icon(
+              onPressed: _isLoading ? null : _startNewChat,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('New Chat'),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 12, 12, 8),
+            child: Text('RECENT CONVERSATIONS',
+                style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1)),
+          ),
+          Expanded(
+            child: StreamBuilder<List<Conversation>>(
+              stream: _conversationService.watchConversations(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text('Could not load history.\n${snapshot.error}',
+                        textAlign: TextAlign.center),
+                  ));
+                }
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final conversations = snapshot.data ?? [];
+                if (conversations.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Text('Your conversations will appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: colors.onSurfaceVariant)),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  itemCount: conversations.length,
+                  itemBuilder: (context, index) {
+                    final conversation = conversations[index];
+                    final selected = conversation.id == _currentConversationId;
+                    return ListTile(
+                      selected: selected,
+                      leading: const Icon(Icons.chat_bubble_outline_rounded),
+                      title: Text(conversation.title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(conversation.subject,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () => _openConversation(conversation),
+                      trailing: IconButton(
+                        tooltip: 'Delete conversation',
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: _isLoading
+                            ? null : () => _deleteConversation(conversation),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _sendMessage() async {
     final question = _controller.text.trim();
 
@@ -330,21 +562,38 @@ class _ChatScreenState extends State<ChatScreen> {
     _controller.clear();
 
     final history = _buildHistory();
+    final subject = _selectedSubject;
+    final studyMode = _selectedStudyMode;
 
     setState(() {
       _isLoading = true;
-
-      _messages.add(
-        ChatMessage(text: question, isUser: true),
-      );
+      // Show the Royal Doll immediately, including while the first
+      // message is being saved to Firestore before the API call starts.
+      _isWaitingForFirstToken = true;
+      _messages.add(ChatMessage(text: question, isUser: true));
     });
-
     _scrollToBottom();
+
+    try {
+      final conversationId = await _ensureConversation(question);
+      await _persistMessage(
+        conversationId: conversationId,
+        message: _messages.last,
+        subject: subject,
+        studyMode: studyMode,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start conversation: $error')),
+        );
+      }
+    }
 
     await _requestAiResponse(
       question: question,
-      subject: _selectedSubject,
-      studyMode: _selectedStudyMode,
+      subject: subject,
+      studyMode: studyMode,
       history: history,
     );
   }
@@ -398,6 +647,13 @@ $question''';
     required String studyMode,
     List<Map<String, String>> history = const [],
   }) async {
+    var streamedText = '';
+    var responseIndex = -1;
+
+    if (mounted) {
+      setState(() => _isWaitingForFirstToken = true);
+    }
+
     try {
       final prompt = _buildPrompt(
         question: question,
@@ -405,31 +661,72 @@ $question''';
         studyMode: studyMode,
       );
 
-      final reply = await _aiService.sendMessage(
+      await for (final piece in _aiService.streamMessage(
         prompt,
         context: history,
-      );
+      )) {
+        if (!mounted) return;
+        if (piece.isEmpty) continue;
+
+        streamedText += piece;
+
+        setState(() {
+          _isWaitingForFirstToken = false;
+          if (responseIndex == -1) {
+            responseIndex = _messages.length;
+            _messages.add(ChatMessage(
+              text: streamedText,
+              isUser: false,
+              question: question,
+              subject: subject,
+              studyMode: studyMode,
+            ));
+            _requestDetails[responseIndex] = _RequestDetails(
+              question: question,
+              subject: subject,
+              studyMode: studyMode,
+            );
+          } else {
+            _messages[responseIndex] = ChatMessage(
+              text: streamedText,
+              isUser: false,
+              question: question,
+              subject: subject,
+              studyMode: studyMode,
+            );
+          }
+        });
+
+        _scrollToBottom();
+      }
 
       if (!mounted) return;
 
-      setState(() {
-        final responseIndex = _messages.length;
+      if (streamedText.trim().isEmpty) {
+        throw const AiException('The AI returned an empty message.');
+      }
 
-        _messages.add(
-          ChatMessage(text: reply, isUser: false),
-        );
-
-        _requestDetails[responseIndex] = _RequestDetails(
-          question: question,
+      final conversationId = _currentConversationId;
+      if (conversationId != null) {
+        await _persistMessage(
+          conversationId: conversationId,
+          message: _messages[responseIndex],
           subject: subject,
           studyMode: studyMode,
+          question: question,
         );
-      });
+      }
 
       if (_isSearchVisible && _searchController.text.trim().isNotEmpty) {
         _searchConversation(_searchController.text);
       }
     } on AiException catch (error) {
+      if (responseIndex >= 0 && mounted) {
+        setState(() {
+          _messages.removeAt(responseIndex);
+          _requestDetails.remove(responseIndex);
+        });
+      }
       _addFailedMessage(
         question: question,
         subject: subject,
@@ -437,6 +734,12 @@ $question''';
         errorMessage: error.message,
       );
     } catch (_) {
+      if (responseIndex >= 0 && mounted) {
+        setState(() {
+          _messages.removeAt(responseIndex);
+          _requestDetails.remove(responseIndex);
+        });
+      }
       _addFailedMessage(
         question: question,
         subject: subject,
@@ -445,7 +748,10 @@ $question''';
       );
     } finally {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _isWaitingForFirstToken = false;
+        });
         _scrollToBottom();
       }
     }
@@ -463,7 +769,8 @@ $question''';
       final errorIndex = _messages.length;
 
       _messages.add(
-        ChatMessage(text: errorMessage, isUser: false),
+        ChatMessage(text: errorMessage, isUser: false, question: question,
+          subject: subject, studyMode: studyMode, isError: true),
       );
 
       _requestDetails[errorIndex] = _RequestDetails(
@@ -474,6 +781,18 @@ $question''';
 
       _failedMessageIndexes.add(errorIndex);
     });
+
+    final conversationId = _currentConversationId;
+    if (conversationId != null) {
+      _persistMessage(
+        conversationId: conversationId,
+        message: _messages.last,
+        subject: subject,
+        studyMode: studyMode,
+        question: question,
+        isError: true,
+      );
+    }
 
     _scrollToBottom();
 
@@ -711,7 +1030,21 @@ $question''';
     );
 
     if (confirmed == true && mounted) {
+      final conversationId = _currentConversationId;
+      if (conversationId != null) {
+        try {
+          await _conversationService.deleteConversation(conversationId);
+        } catch (error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Could not clear saved conversation: $error')),
+            );
+          }
+          return;
+        }
+      }
       setState(() {
+        _currentConversationId = null;
         _messages.clear();
         _requestDetails.clear();
         _failedMessageIndexes.clear();
@@ -1009,7 +1342,17 @@ $question''';
         final contentMaxWidth = screenWidth >= 1200 ? 1100.0 : 1000.0;
 
         return Scaffold(
+          drawer: screenWidth < 900
+              ? Drawer(child: SafeArea(child: _buildHistoryPanel()))
+              : null,
           appBar: AppBar(
+            leading: screenWidth < 900
+                ? Builder(builder: (context) => IconButton(
+                    tooltip: 'Chat history',
+                    icon: const Icon(Icons.menu_rounded),
+                    onPressed: () => Scaffold.of(context).openDrawer(),
+                  ))
+                : null,
             title: isCompact
                 ? const Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1034,6 +1377,11 @@ $question''';
                   ),
             centerTitle: true,
             actions: [
+              IconButton(
+                tooltip: 'New Chat',
+                onPressed: _isLoading ? null : _startNewChat,
+                icon: const Icon(Icons.add_comment_outlined),
+              ),
               // Search and font controls remain directly accessible.
               IconButton(
                 tooltip: _isSearchVisible
@@ -1081,14 +1429,18 @@ $question''';
               SizedBox(width: isCompact ? 2 : 8),
             ],
           ),
-          body: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: contentMaxWidth),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isCompact ? 4 : (isMedium ? 10 : 16),
-                ),
-                child: Column(
+          body: Row(
+            children: [
+              if (screenWidth >= 900) _buildHistoryPanel(),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 4 : (isMedium ? 10 : 16),
+                      ),
+                      child: Column(
                   children: [
                     _buildSubjectSelector(),
                     _buildStudyModeSelector(),
@@ -1109,10 +1461,13 @@ $question''';
                       ),
                     ),
                     _buildComposer(),
-                  ],
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -1130,7 +1485,8 @@ $question''';
         MediaQuery.of(context).size.width < 600 ? 10 : 18,
         12,
       ),
-      itemCount: _messages.length + (_isLoading ? 1 : 0),
+      itemCount: _messages.length +
+          (_isLoading && _isWaitingForFirstToken ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == _messages.length) {
           return _buildLoadingIndicator();

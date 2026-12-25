@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -17,10 +18,47 @@ class AiService {
 
   static const String _model = ApiConfig.openRouterModel;
 
+  List<Map<String, String>> _buildMessages(
+    String message,
+    List<Map<String, String>>? context,
+  ) {
+    return <Map<String, String>>[
+      {
+        'role': 'system',
+        'content':
+            'You are AI Student Assistant, a helpful, intelligent '
+            'and friendly academic assistant. Explain concepts '
+            'clearly, help students solve problems step by step, '
+            'and provide accurate educational guidance.',
+      },
+      ...?context,
+      {
+        'role': 'user',
+        'content': message,
+      },
+    ];
+  }
+
   Future<String> sendMessage(
     String message, {
     List<Map<String, String>>? context,
   }) async {
+    final buffer = StringBuffer();
+
+    await for (final piece in streamMessage(
+      message,
+      context: context,
+    )) {
+      buffer.write(piece);
+    }
+
+    return buffer.toString().trim();
+  }
+
+  Stream<String> streamMessage(
+    String message, {
+    List<Map<String, String>>? context,
+  }) async* {
     if (_apiKey.isEmpty ||
         _apiKey == 'PASTE_YOUR_API_KEY_HERE') {
       throw const AiException(
@@ -29,46 +67,45 @@ class AiService {
     }
 
     try {
-      final messages = <Map<String, String>>[
-        {
-          'role': 'system',
-          'content':
-              'You are AI Student Assistant, a helpful, intelligent '
-              'and friendly academic assistant. Explain concepts '
-              'clearly, help students solve problems step by step, '
-              'and provide accurate educational guidance.',
-        },
-        if (context != null) ...context,
-        {
-          'role': 'user',
-          'content': message,
-        },
-      ];
+      final request = http.Request(
+        'POST',
+        Uri.parse(_url),
+      )
+        ..headers.addAll({
+          'Authorization': 'Bearer $_apiKey',
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+        })
+        ..body = jsonEncode({
+          'model': _model,
+          'messages': _buildMessages(message, context),
+          'temperature': 0.7,
+          'max_tokens': 1500,
+          'stream': true,
+        });
 
-      final response = await _client
-          .post(
-            Uri.parse(_url),
-            headers: {
-              'Authorization': 'Bearer $_apiKey',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode({
-              'model': _model,
-              'messages': messages,
-              'temperature': 0.7,
-              'max_tokens': 1500,
-            }),
-          )
-          .timeout(const Duration(seconds: 45));
-
-      final data = jsonDecode(response.body);
+      final response = await _client.send(request).timeout(
+        const Duration(seconds: 45),
+      );
 
       if (response.statusCode != 200) {
-        final error = data is Map ? data['error'] : null;
+        final errorBody = await response.stream
+            .transform(utf8.decoder)
+            .join()
+            .timeout(const Duration(seconds: 15));
 
-        final errorMessage = error is Map
-            ? error['message']?.toString()
-            : null;
+        String? errorMessage;
+
+        try {
+          final decoded = jsonDecode(errorBody);
+          final error = decoded is Map ? decoded['error'] : null;
+
+          errorMessage = error is Map
+              ? error['message']?.toString()
+              : null;
+        } catch (_) {
+          // Use the generic status message.
+        }
 
         throw AiException(
           errorMessage ??
@@ -76,47 +113,56 @@ class AiService {
         );
       }
 
-      if (data is! Map<String, dynamic>) {
-        throw const AiException(
-          'Invalid response received from the AI service.',
-        );
+      await for (final line in response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(const Duration(seconds: 60))) {
+        if (!line.startsWith('data:')) continue;
+
+        final data = line.substring(5).trim();
+
+        if (data.isEmpty) continue;
+
+        if (data == '[DONE]') break;
+
+        final decoded = jsonDecode(data);
+
+        if (decoded is! Map<String, dynamic>) continue;
+
+        final choices = decoded['choices'];
+
+        if (choices is! List || choices.isEmpty) continue;
+
+        final choice = choices.first;
+
+        if (choice is! Map) continue;
+
+        final delta = choice['delta'];
+
+        if (delta is! Map) continue;
+
+        final content = delta['content'];
+
+        if (content is String && content.isNotEmpty) {
+          yield content;
+        } else if (content is List) {
+          for (final part in content) {
+            if (part is Map && part['text'] is String) {
+              final text = part['text'] as String;
+
+              if (text.isNotEmpty) {
+                yield text;
+              }
+            }
+          }
+        }
       }
-
-      final choices = data['choices'];
-
-      if (choices is! List || choices.isEmpty) {
-        throw const AiException(
-          'The AI returned an empty response.',
-        );
-      }
-
-      final firstChoice = choices.first;
-
-      if (firstChoice is! Map) {
-        throw const AiException(
-          'Invalid AI response format.',
-        );
-      }
-
-      final responseMessage = firstChoice['message'];
-
-      if (responseMessage is! Map) {
-        throw const AiException(
-          'The AI response message is missing.',
-        );
-      }
-
-      final content = responseMessage['content'];
-
-      if (content is! String || content.trim().isEmpty) {
-        throw const AiException(
-          'The AI returned an empty message.',
-        );
-      }
-
-      return content.trim();
     } on AiException {
       rethrow;
+    } on TimeoutException {
+      throw const AiException(
+        'The AI request timed out. Please try again.',
+      );
     } catch (error) {
       if (error.toString().contains('TimeoutException')) {
         throw const AiException(
