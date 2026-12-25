@@ -53,7 +53,6 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-
     final isUser = message.isUser;
 
     final bubbleColor = isError
@@ -68,204 +67,232 @@ class MessageBubble extends StatelessWidget {
             ? colors.onPrimary
             : colors.onSurface;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Align(
-        alignment: isUser
-            ? Alignment.centerRight
-            : Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.of(context).size.width * 0.78,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth;
+
+        final double widthFactor;
+
+        if (availableWidth < 480) {
+          widthFactor = 0.92;
+        } else if (availableWidth < 800) {
+          widthFactor = 0.82;
+        } else {
+          widthFactor = 0.72;
+        }
+
+        final maxBubbleWidth = availableWidth * widthFactor;
+
+        return Padding(
+          padding: EdgeInsets.symmetric(
+            vertical: availableWidth < 480 ? 6 : 8,
           ),
-          child: Column(
-            crossAxisAlignment: isUser
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 13, 12, 10),
-                decoration: BoxDecoration(
-                  color: bubbleColor,
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(20),
-                    topRight: const Radius.circular(20),
-                    bottomLeft: Radius.circular(isUser ? 20 : 5),
-                    bottomRight: Radius.circular(isUser ? 5 : 20),
-                  ),
-                  border: isError
-                      ? Border.all(
-                          color: colors.error.withValues(alpha: 0.35),
-                        )
-                      : null,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (isError) ...[
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.error_outline_rounded,
-                            color: textColor,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 7),
-                          Text(
-                            'Request failed',
-                            style: TextStyle(
-                              color: textColor,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-
-                    SelectableText(
-                      message.text,
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 15,
-                        height: 1.5,
-                      ),
+          child: Align(
+            alignment: isUser
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: maxBubbleWidth,
+              ),
+              child: Column(
+                crossAxisAlignment: isUser
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: EdgeInsets.fromLTRB(
+                      availableWidth < 480 ? 13 : 16,
+                      13,
+                      availableWidth < 480 ? 10 : 12,
+                      10,
                     ),
-
-                    const SizedBox(height: 5),
-
-                    Wrap(
-                      spacing: 3,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    decoration: BoxDecoration(
+                      color: bubbleColor,
+                      borderRadius: BorderRadius.only(
+                        topLeft: const Radius.circular(20),
+                        topRight: const Radius.circular(20),
+                        bottomLeft: Radius.circular(isUser ? 20 : 5),
+                        bottomRight: Radius.circular(isUser ? 5 : 20),
+                      ),
+                      border: isError
+                          ? Border.all(
+                              color: colors.error.withValues(alpha: 0.35),
+                            )
+                          : null,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (!isUser && !isError)
-                          IconButton(
-                            tooltip: 'Copy response',
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            onPressed: () => _copyMessage(context),
-                            icon: Icon(
-                              Icons.copy_rounded,
-                              size: 16,
-                              color: textColor.withValues(alpha: 0.75),
-                            ),
-                          ),
-
-                        if (!isUser && !isError && onFavorite != null)
-                          IconButton(
-                            tooltip: isFavorite
-                                ? 'Remove from favourites'
-                                : 'Add to favourites',
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
-                            ),
-                            onPressed: onFavorite,
-                            icon: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 300),
-                              transitionBuilder: (child, animation) {
-                                return ScaleTransition(
-                                  scale: animation,
-                                  child: RotationTransition(
-                                    turns: animation,
-                                    child: child,
-                                  ),
-                                );
-                              },
-                              child: Icon(
-                                isFavorite
-                                    ? Icons.star_rounded
-                                    : Icons.star_border_rounded,
-                                key: ValueKey(isFavorite),
-                                size: 23,
-                                color: isFavorite
-                                    ? Colors.amber
-                                    : textColor.withValues(alpha: 0.8),
+                        if (isError) ...[
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                color: textColor,
+                                size: 18,
                               ),
-                            ),
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: Text(
+                                  'Request failed',
+                                  style: TextStyle(
+                                    color: textColor,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: 8),
+                        ],
 
-                        if (onEdit != null)
-                          IconButton(
-                            tooltip: 'Edit question',
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            onPressed: onEdit,
-                            icon: Icon(
-                              Icons.edit_rounded,
-                              size: 17,
-                              color: textColor.withValues(alpha: 0.8),
-                            ),
+                        SelectableText(
+                          message.text,
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 15,
+                            height: 1.5,
                           ),
+                        ),
 
-                        if (onRetry != null && !isError)
-                          IconButton(
-                            tooltip: 'Regenerate response',
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            onPressed: onRetry,
-                            icon: Icon(
-                              Icons.refresh_rounded,
-                              size: 18,
-                              color: textColor.withValues(alpha: 0.8),
+                        const SizedBox(height: 5),
+
+                        Wrap(
+                          spacing: 3,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (!isUser && !isError)
+                              IconButton(
+                                tooltip: 'Copy response',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                onPressed: () => _copyMessage(context),
+                                icon: Icon(
+                                  Icons.copy_rounded,
+                                  size: 16,
+                                  color: textColor.withValues(alpha: 0.75),
+                                ),
+                              ),
+
+                            if (!isUser && !isError && onFavorite != null)
+                              IconButton(
+                                tooltip: isFavorite
+                                    ? 'Remove from favourites'
+                                    : 'Add to favourites',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                onPressed: onFavorite,
+                                icon: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 300),
+                                  transitionBuilder: (child, animation) {
+                                    return ScaleTransition(
+                                      scale: animation,
+                                      child: RotationTransition(
+                                        turns: animation,
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: Icon(
+                                    isFavorite
+                                        ? Icons.star_rounded
+                                        : Icons.star_border_rounded,
+                                    key: ValueKey(isFavorite),
+                                    size: 23,
+                                    color: isFavorite
+                                        ? Colors.amber
+                                        : textColor.withValues(alpha: 0.8),
+                                  ),
+                                ),
+                              ),
+
+                            if (onEdit != null)
+                              IconButton(
+                                tooltip: 'Edit question',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                onPressed: onEdit,
+                                icon: Icon(
+                                  Icons.edit_rounded,
+                                  size: 17,
+                                  color: textColor.withValues(alpha: 0.8),
+                                ),
+                              ),
+
+                            if (onRetry != null && !isError)
+                              IconButton(
+                                tooltip: 'Regenerate response',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                onPressed: onRetry,
+                                icon: Icon(
+                                  Icons.refresh_rounded,
+                                  size: 18,
+                                  color: textColor.withValues(alpha: 0.8),
+                                ),
+                              ),
+                          ],
+                        ),
+
+                        if (isError && onRetry != null)
+                          SizedBox(
+                            height: 36,
+                            child: TextButton.icon(
+                              onPressed: onRetry,
+                              icon: const Icon(
+                                Icons.refresh_rounded,
+                                size: 17,
+                              ),
+                              label: const Text('Retry'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: textColor,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                              ),
                             ),
                           ),
                       ],
                     ),
-
-                    if (isError && onRetry != null)
-                      SizedBox(
-                        height: 36,
-                        child: TextButton.icon(
-                          onPressed: onRetry,
-                          icon: const Icon(
-                            Icons.refresh_rounded,
-                            size: 17,
-                          ),
-                          label: const Text('Retry'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: textColor,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-
-              Padding(
-                padding: const EdgeInsets.only(
-                  top: 5,
-                  left: 5,
-                  right: 5,
-                ),
-                child: Text(
-                  _formatTimestamp(message.timestamp),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
                   ),
-                ),
+
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      top: 5,
+                      left: 5,
+                      right: 5,
+                    ),
+                    child: Text(
+                      _formatTimestamp(message.timestamp),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

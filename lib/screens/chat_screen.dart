@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../models/chat_message.dart';
 import '../services/ai_service.dart';
 import '../services/favorites_service.dart';
@@ -38,6 +39,21 @@ class _ChatScreenState extends State<ChatScreen> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final _focusNode = FocusNode();
+
+  // C12: Conversation search controllers.
+  final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
+
+  final Map<int, GlobalKey> _messageKeys = {};
+  List<int> _searchMatches = [];
+  int _currentSearchMatch = -1;
+  bool _isSearchVisible = false;
+
+  // C13: Chat message text size.
+  double _chatFontScale = 1.0;
+  static const double _minChatFontScale = 0.8;
+  static const double _maxChatFontScale = 1.4;
+  static const double _chatFontScaleStep = 0.1;
 
   final _aiService = AiService();
   final _favoritesService = FavoritesService();
@@ -88,8 +104,210 @@ class _ChatScreenState extends State<ChatScreen> {
     _controller.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
+
+  // C12: Open or close conversation search.
+  void _toggleSearch() {
+    setState(() {
+      _isSearchVisible = !_isSearchVisible;
+
+      if (!_isSearchVisible) {
+        _searchController.clear();
+        _searchMatches.clear();
+        _currentSearchMatch = -1;
+      }
+    });
+
+    if (_isSearchVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _searchFocusNode.requestFocus();
+        }
+      });
+    }
+  }
+
+  // C12: Find matching messages.
+  void _searchConversation(String query) {
+    final term = query.trim().toLowerCase();
+
+    setState(() {
+      _searchMatches = term.isEmpty
+          ? <int>[]
+          : List<int>.generate(
+              _messages.length,
+              (index) => index,
+            ).where((index) {
+              return _messages[index].text.toLowerCase().contains(term);
+            }).toList();
+
+      _currentSearchMatch = _searchMatches.isEmpty ? -1 : 0;
+    });
+
+    if (_currentSearchMatch >= 0) {
+      _scrollToSearchMatch();
+    }
+  }
+
+  // C12: Navigate between search results.
+  void _moveSearchMatch(int direction) {
+    if (_searchMatches.isEmpty) return;
+
+    setState(() {
+      _currentSearchMatch =
+          (_currentSearchMatch + direction + _searchMatches.length) %
+              _searchMatches.length;
+    });
+
+    _scrollToSearchMatch();
+  }
+
+  // C12: Scroll to the selected matching message.
+  void _scrollToSearchMatch() {
+    if (_currentSearchMatch < 0 ||
+        _currentSearchMatch >= _searchMatches.length) {
+      return;
+    }
+
+    final messageIndex = _searchMatches[_currentSearchMatch];
+    final key = _messageKeys[messageIndex];
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final targetContext = key?.currentContext;
+
+      if (!mounted || targetContext == null) return;
+
+      Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOutCubic,
+        alignment: 0.25,
+      );
+    });
+  }
+
+  // C12: Search interface.
+  Widget _buildConversationSearch() {
+    final colors = Theme.of(context).colorScheme;
+
+    final hasQuery = _searchController.text.trim().isNotEmpty;
+    final matchCount = _searchMatches.length;
+
+    final currentCount =
+        _currentSearchMatch < 0 ? 0 : _currentSearchMatch + 1;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 5,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest.withValues(
+            alpha: 0.55,
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.65),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.search_rounded,
+              color: colors.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                onChanged: _searchConversation,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(
+                  hintText: 'Search this conversation...',
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+              ),
+            ),
+            if (hasQuery) ...[
+              Text(
+                '$currentCount/$matchCount',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Previous match',
+                visualDensity: VisualDensity.compact,
+                onPressed: matchCount == 0
+                    ? null
+                    : () => _moveSearchMatch(-1),
+                icon: const Icon(Icons.keyboard_arrow_up_rounded),
+              ),
+              IconButton(
+                tooltip: 'Next match',
+                visualDensity: VisualDensity.compact,
+                onPressed: matchCount == 0
+                    ? null
+                    : () => _moveSearchMatch(1),
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+              ),
+              IconButton(
+                tooltip: 'Clear search',
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  _searchController.clear();
+                  _searchConversation('');
+                  _searchFocusNode.requestFocus();
+                },
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ] else if (_messages.isNotEmpty)
+              Text(
+                'Search messages',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // C13: Change the text scale used by chat messages.
+  void _changeChatFontSize(String action) {
+    setState(() {
+      switch (action) {
+        case 'increase':
+          _chatFontScale = (_chatFontScale + _chatFontScaleStep)
+              .clamp(_minChatFontScale, _maxChatFontScale)
+              .toDouble();
+          break;
+
+        case 'decrease':
+          _chatFontScale = (_chatFontScale - _chatFontScaleStep)
+              .clamp(_minChatFontScale, _maxChatFontScale)
+              .toDouble();
+          break;
+
+        case 'reset':
+          _chatFontScale = 1.0;
+          break;
+      }
+    });
+  }
+
+  String get _chatFontSizeLabel =>
+      '${(_chatFontScale * 100).round()}%';
 
   void _selectSuggestion(String question) {
     if (_isLoading) return;
@@ -115,6 +333,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     setState(() {
       _isLoading = true;
+
       _messages.add(
         ChatMessage(text: question, isUser: true),
       );
@@ -206,6 +425,10 @@ $question''';
           studyMode: studyMode,
         );
       });
+
+      if (_isSearchVisible && _searchController.text.trim().isNotEmpty) {
+        _searchConversation(_searchController.text);
+      }
     } on AiException catch (error) {
       _addFailedMessage(
         question: question,
@@ -309,6 +532,7 @@ $question''';
     _requestDetails.removeWhere((key, value) => key >= index);
     _failedMessageIndexes.removeWhere((key) => key >= index);
     _favoriteIds.removeWhere((key, value) => key >= index);
+    _messageKeys.removeWhere((key, value) => key >= index);
   }
 
   void _editMessage(int index) {
@@ -329,6 +553,11 @@ $question''';
       _controller.selection = TextSelection.collapsed(
         offset: originalQuestion.length,
       );
+
+      if (_isSearchVisible) {
+        _searchMatches.clear();
+        _currentSearchMatch = -1;
+      }
     });
 
     _focusNode.requestFocus();
@@ -358,6 +587,11 @@ $question''';
       _messages.removeRange(userIndex + 1, _messages.length);
       _removeRequestDetailsFrom(userIndex + 1);
       _isLoading = true;
+
+      if (_isSearchVisible) {
+        _searchMatches.clear();
+        _currentSearchMatch = -1;
+      }
     });
 
     _scrollToBottom();
@@ -370,6 +604,7 @@ $question''';
     );
   }
 
+  // C11: Save or remove an AI response from Firebase.
   Future<void> _toggleFavorite(int index) async {
     if (index < 0 ||
         index >= _messages.length ||
@@ -431,6 +666,7 @@ $question''';
     }
   }
 
+  // C11: Open saved responses.
   Future<void> _openFavorites() async {
     await Navigator.push(
       context,
@@ -480,6 +716,10 @@ $question''';
         _requestDetails.clear();
         _failedMessageIndexes.clear();
         _favoriteIds.clear();
+        _messageKeys.clear();
+        _searchMatches.clear();
+        _currentSearchMatch = -1;
+        _searchController.clear();
         _controller.clear();
       });
 
@@ -641,70 +881,241 @@ $question''';
     );
   }
 
+  // C14: Reusable font-size menu for responsive toolbars.
+  Widget _buildFontSizeMenu() {
+    return PopupMenuButton<String>(
+      tooltip: 'Chat text size',
+      icon: const Icon(Icons.text_fields_rounded),
+      onSelected: _changeChatFontSize,
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          value: 'decrease',
+          enabled: _chatFontScale > _minChatFontScale,
+          child: const Row(
+            children: [
+              Icon(Icons.remove_rounded),
+              SizedBox(width: 12),
+              Text('Decrease text size'),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'increase',
+          enabled: _chatFontScale < _maxChatFontScale,
+          child: const Row(
+            children: [
+              Icon(Icons.add_rounded),
+              SizedBox(width: 12),
+              Text('Increase text size'),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'reset',
+          enabled: _chatFontScale != 1.0,
+          child: Row(
+            children: [
+              const Icon(Icons.restart_alt_rounded),
+              const SizedBox(width: 12),
+              Text('Reset to default ($_chatFontSizeLabel)'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // C14: Less frequently used actions move into this menu on small screens.
+  Widget _buildMoreActionsMenu() {
+    return PopupMenuButton<String>(
+      tooltip: 'More options',
+      icon: const Icon(Icons.more_vert_rounded),
+      onSelected: (action) {
+        switch (action) {
+          case 'favorites':
+            _openFavorites();
+            break;
+          case 'clear':
+            _confirmClearConversation();
+            break;
+          case 'theme':
+            widget.onToggleTheme();
+            break;
+          case 'signout':
+            widget.onSignOut();
+            break;
+        }
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem<String>(
+          value: 'favorites',
+          child: Row(
+            children: [
+              Icon(Icons.star_rounded),
+              SizedBox(width: 12),
+              Text('My Favourites'),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'clear',
+          enabled: !_isLoading,
+          child: const Row(
+            children: [
+              Icon(Icons.delete_outline_rounded),
+              SizedBox(width: 12),
+              Text('Clear Conversation'),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'theme',
+          child: Row(
+            children: [
+              Icon(
+                widget.isDarkMode
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+              ),
+              const SizedBox(width: 12),
+              Text(widget.isDarkMode ? 'Light Mode' : 'Dark Mode'),
+            ],
+          ),
+        ),
+        const PopupMenuItem<String>(
+          value: 'signout',
+          child: Row(
+            children: [
+              Icon(Icons.logout_rounded),
+              SizedBox(width: 12),
+              Text('Sign out'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // C14: Responsive application layout.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.school_rounded),
-            SizedBox(width: 8),
-            Text('AI Student Assistant'),
-          ],
-        ),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            tooltip: 'My Favourites',
-            onPressed: _openFavorites,
-            icon: const Icon(Icons.star_rounded),
-          ),
-          IconButton(
-            tooltip: 'Clear Conversation',
-            onPressed: _isLoading ? null : _confirmClearConversation,
-            icon: const Icon(Icons.delete_outline_rounded),
-          ),
-          IconButton(
-            tooltip: widget.isDarkMode
-                ? 'Switch to Light Mode'
-                : 'Switch to Dark Mode',
-            onPressed: widget.onToggleTheme,
-            icon: Icon(
-              widget.isDarkMode
-                  ? Icons.light_mode_rounded
-                  : Icons.dark_mode_rounded,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: widget.onSignOut,
-            icon: const Icon(Icons.logout_rounded),
-          ),
-          const SizedBox(width: 5),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1000),
-          child: Column(
-            children: [
-              _buildSubjectSelector(),
-              _buildStudyModeSelector(),
-              Divider(
-                height: 1,
-                color: colors.outlineVariant.withValues(alpha: 0.5),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final screenWidth = constraints.maxWidth;
+        final isCompact = screenWidth < 600;
+        final isMedium = screenWidth >= 600 && screenWidth < 900;
+        final contentMaxWidth = screenWidth >= 1200 ? 1100.0 : 1000.0;
+
+        return Scaffold(
+          appBar: AppBar(
+            title: isCompact
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.school_rounded, size: 21),
+                      SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          'AI Student Assistant',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  )
+                : const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.school_rounded),
+                      SizedBox(width: 8),
+                      Text('AI Student Assistant'),
+                    ],
+                  ),
+            centerTitle: true,
+            actions: [
+              // Search and font controls remain directly accessible.
+              IconButton(
+                tooltip: _isSearchVisible
+                    ? 'Close Search'
+                    : 'Search Conversation',
+                onPressed: _toggleSearch,
+                icon: Icon(
+                  _isSearchVisible
+                      ? Icons.search_off_rounded
+                      : Icons.search_rounded,
+                ),
               ),
-              Expanded(
-                child: _buildMessages(),
-              ),
-              _buildComposer(),
+              _buildFontSizeMenu(),
+
+              if (isCompact || isMedium) ...[
+                _buildMoreActionsMenu(),
+              ] else ...[
+                IconButton(
+                  tooltip: 'My Favourites',
+                  onPressed: _openFavorites,
+                  icon: const Icon(Icons.star_rounded),
+                ),
+                IconButton(
+                  tooltip: 'Clear Conversation',
+                  onPressed: _isLoading ? null : _confirmClearConversation,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+                IconButton(
+                  tooltip: widget.isDarkMode
+                      ? 'Switch to Light Mode'
+                      : 'Switch to Dark Mode',
+                  onPressed: widget.onToggleTheme,
+                  icon: Icon(
+                    widget.isDarkMode
+                        ? Icons.light_mode_rounded
+                        : Icons.dark_mode_rounded,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Sign out',
+                  onPressed: widget.onSignOut,
+                  icon: const Icon(Icons.logout_rounded),
+                ),
+              ],
+              SizedBox(width: isCompact ? 2 : 8),
             ],
           ),
-        ),
-      ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: contentMaxWidth),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompact ? 4 : (isMedium ? 10 : 16),
+                ),
+                child: Column(
+                  children: [
+                    _buildSubjectSelector(),
+                    _buildStudyModeSelector(),
+
+                    // C12: Search field appears when search is opened.
+                    if (_isSearchVisible) _buildConversationSearch(),
+
+                    Divider(
+                      height: 1,
+                      color: colors.outlineVariant.withValues(alpha: 0.5),
+                    ),
+                    Expanded(
+                      child: MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: TextScaler.linear(_chatFontScale),
+                        ),
+                        child: _buildMessages(),
+                      ),
+                    ),
+                    _buildComposer(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -713,7 +1124,12 @@ $question''';
 
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+      padding: EdgeInsets.fromLTRB(
+        MediaQuery.of(context).size.width < 600 ? 10 : 18,
+        18,
+        MediaQuery.of(context).size.width < 600 ? 10 : 18,
+        12,
+      ),
       itemCount: _messages.length + (_isLoading ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == _messages.length) {
@@ -722,11 +1138,16 @@ $question''';
 
         final message = _messages[index];
 
+        final messageKey = _messageKeys.putIfAbsent(
+          index,
+          () => GlobalKey(),
+        );
+
         final hasRequest = _requestDetails.containsKey(index);
         final isFailed = _failedMessageIndexes.contains(index);
 
         return MessageBubble(
-          key: ValueKey('message_$index'),
+          key: messageKey,
           message: message,
           isError: isFailed,
           isFavorite: _favoriteIds.containsKey(index),
@@ -746,7 +1167,7 @@ $question''';
     );
   }
 
-  // C7: Display the existing Royal Doll Lottie loading animation.
+  // C7: Existing Royal Doll Lottie loading animation.
   Widget _buildLoadingIndicator() {
     return const royal_doll.LoadingIndicator();
   }
@@ -827,7 +1248,12 @@ $question''';
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        padding: EdgeInsets.fromLTRB(
+          MediaQuery.of(context).size.width < 600 ? 10 : 16,
+          12,
+          MediaQuery.of(context).size.width < 600 ? 10 : 16,
+          16,
+        ),
         decoration: BoxDecoration(
           color: colors.surface,
           border: Border(
@@ -874,10 +1300,10 @@ $question''';
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             SizedBox(
-              height: 54,
-              width: 54,
+              height: 52,
+              width: 52,
               child: FilledButton(
                 onPressed: _isLoading ? null : _sendMessage,
                 style: FilledButton.styleFrom(
