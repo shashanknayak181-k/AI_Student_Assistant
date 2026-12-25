@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class FavoriteMessage {
   final String id;
+  final String question;
   final String message;
   final String subject;
   final String studyMode;
@@ -11,6 +12,7 @@ class FavoriteMessage {
 
   const FavoriteMessage({
     required this.id,
+    required this.question,
     required this.message,
     required this.subject,
     required this.studyMode,
@@ -38,6 +40,7 @@ class FavoriteMessage {
 
     return FavoriteMessage(
       id: document.id,
+      question: data['question'] as String? ?? '',
       message: data['message'] as String? ??
           data['response'] as String? ??
           '',
@@ -51,6 +54,7 @@ class FavoriteMessage {
 
   Map<String, dynamic> toMap() {
     return {
+      'question': question,
       'message': message,
       'subject': subject,
       'studyMode': studyMode,
@@ -62,6 +66,7 @@ class FavoriteMessage {
   }
 
   FavoriteMessage copyWith({
+    String? question,
     String? message,
     String? subject,
     String? studyMode,
@@ -70,6 +75,7 @@ class FavoriteMessage {
   }) {
     return FavoriteMessage(
       id: id,
+      question: question ?? this.question,
       message: message ?? this.message,
       subject: subject ?? this.subject,
       studyMode: studyMode ?? this.studyMode,

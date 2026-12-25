@@ -33,6 +33,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     super.dispose();
   }
 
+  // EDIT FAVOURITE
   Future<void> _editFavorite(FavoriteMessage favorite) async {
     final noteController = TextEditingController(
       text: favorite.note,
@@ -113,7 +114,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         await _service.updateFavorite(
           id: favorite.id,
           note: noteController.text,
-          collection: collectionController.text,
+          collection: collectionController.text.trim().isEmpty
+              ? 'General'
+              : collectionController.text.trim(),
         );
 
         if (!mounted) return;
@@ -129,6 +132,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     collectionController.dispose();
   }
 
+  // DELETE FAVOURITE
   Future<void> _deleteFavorite(FavoriteMessage favorite) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -180,6 +184,159 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     }
   }
 
+  // OPEN COMPLETE SAVED RESPONSE
+  void _openFavorite(FavoriteMessage favorite) {
+    final colors = Theme.of(context).colorScheme;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return Dialog(
+          insetPadding: const EdgeInsets.all(18),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: 750,
+              maxHeight: 750,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Icon(
+                          Icons.auto_awesome_rounded,
+                          color: colors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          favorite.subject,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () {
+                          Navigator.pop(dialogContext);
+                        },
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  Text(
+                    'SAVED QUESTION',
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.copyWith(
+                          letterSpacing: 1.2,
+                          fontWeight: FontWeight.bold,
+                          color: colors.primary,
+                        ),
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  SelectableText(
+                    favorite.question.isEmpty
+                        ? 'Saved AI Response'
+                        : favorite.question,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          height: 1.4,
+                        ),
+                  ),
+
+                  const SizedBox(height: 18),
+                  const Divider(),
+                  const SizedBox(height: 12),
+
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        favorite.message,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyLarge
+                            ?.copyWith(
+                              height: 1.65,
+                            ),
+                      ),
+                    ),
+                  ),
+
+                  if (favorite.note.trim().isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Divider(),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.edit_note_rounded,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'MY STUDY NOTE',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      favorite.note,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(height: 1.5),
+                    ),
+                  ],
+
+                  const SizedBox(height: 14),
+
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(dialogContext);
+                      },
+                      icon: const Icon(Icons.check_rounded),
+                      label: const Text('Done'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // SNACKBAR
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -199,6 +356,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     );
   }
 
+  // SEARCH AND FILTER
   List<FavoriteMessage> _filterFavorites(
     List<FavoriteMessage> favorites,
   ) {
@@ -210,6 +368,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           favorite.collection == _selectedCollection;
 
       final matchesSearch =
+          favorite.question.toLowerCase().contains(query) ||
           favorite.message.toLowerCase().contains(query) ||
           favorite.subject.toLowerCase().contains(query) ||
           favorite.studyMode.toLowerCase().contains(query) ||
@@ -219,6 +378,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     }).toList();
   }
 
+  // HEADER
   Widget _buildHeader(
     BuildContext context,
     List<FavoriteMessage> favorites,
@@ -262,7 +422,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               children: [
                 Text(
                   'Your Knowledge Library',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                 ),
@@ -279,7 +442,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             children: [
               Text(
                 '${favorites.length}',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineMedium
+                    ?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
               ),
@@ -294,6 +460,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     );
   }
 
+  // SEARCH BAR
   Widget _buildSearch() {
     final colors = Theme.of(context).colorScheme;
 
@@ -303,7 +470,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         controller: _searchController,
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
-          hintText: 'Search your saved knowledge...',
+          hintText: 'Search saved questions...',
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: _searchController.text.isEmpty
               ? null
@@ -328,6 +495,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     );
   }
 
+  // COLLECTION FILTERS
   Widget _buildCollections(
     List<FavoriteMessage> favorites,
   ) {
@@ -372,6 +540,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     );
   }
 
+  // EMPTY STATE
   Widget _buildEmptyState({
     required bool hasFavorites,
   }) {
@@ -404,7 +573,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   ? 'No matching responses'
                   : 'Your library is waiting!',
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
             ),
@@ -415,7 +587,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   : 'Save useful AI responses using the star button '
                       'in your conversation.',
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(
                     color: colors.onSurfaceVariant,
                     height: 1.5,
                   ),
@@ -426,6 +601,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     );
   }
 
+  // MAIN SCREEN
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -490,7 +666,6 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           }
 
           final favorites = snapshot.data ?? [];
-
           final filteredFavorites = _filterFavorites(favorites);
 
           return Column(
@@ -498,6 +673,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               _buildHeader(context, favorites),
               _buildSearch(),
               _buildCollections(favorites),
+
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
                 child: Row(
@@ -505,7 +681,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     Expanded(
                       child: Text(
                         'SAVED RESPONSES',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelLarge
+                            ?.copyWith(
                               fontWeight: FontWeight.bold,
                               letterSpacing: 1.1,
                             ),
@@ -518,6 +697,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   ],
                 ),
               ),
+
               Expanded(
                 child: filteredFavorites.isEmpty
                     ? _buildEmptyState(
@@ -538,16 +718,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                               gridDelegate:
                                   const SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 570,
-                                mainAxisExtent: 380,
+                                mainAxisExtent: 250,
                                 crossAxisSpacing: 16,
                                 mainAxisSpacing: 16,
                               ),
                               itemCount: filteredFavorites.length,
                               itemBuilder: (context, index) {
-                                final favorite = filteredFavorites[index];
+                                final favorite =
+                                    filteredFavorites[index];
 
                                 return FavoriteCard(
                                   favorite: favorite,
+                                  onOpen: () => _openFavorite(favorite),
                                   onEdit: () => _editFavorite(favorite),
                                   onDelete: () => _deleteFavorite(favorite),
                                 );
@@ -564,10 +746,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             ),
                             itemCount: filteredFavorites.length,
                             itemBuilder: (context, index) {
-                              final favorite = filteredFavorites[index];
+                              final favorite =
+                                  filteredFavorites[index];
 
                               return FavoriteCard(
                                 favorite: favorite,
+                                onOpen: () => _openFavorite(favorite),
                                 onEdit: () => _editFavorite(favorite),
                                 onDelete: () => _deleteFavorite(favorite),
                               );

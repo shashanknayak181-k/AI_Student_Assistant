@@ -475,81 +475,352 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  // Premium application sidebar: navigation, study setup and recent history.
   Widget _buildHistoryPanel() {
     final colors = Theme.of(context).colorScheme;
+
     return Container(
-      width: 280,
+      width: 300,
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
-        border: Border(right: BorderSide(color: colors.outlineVariant)),
+        border: Border(
+          right: BorderSide(
+            color: colors.outlineVariant.withValues(alpha: 0.55),
+          ),
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
-            child: FilledButton.icon(
-              onPressed: _isLoading ? null : _startNewChat,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('New Chat'),
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 12, 12, 8),
-            child: Text('RECENT CONVERSATIONS',
-                style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1)),
-          ),
-          Expanded(
-            child: StreamBuilder<List<Conversation>>(
-              stream: _conversationService.watchConversations(),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text('Could not load history.\n${snapshot.error}',
-                        textAlign: TextAlign.center),
-                  ));
-                }
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final conversations = snapshot.data ?? [];
-                if (conversations.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Text('Your conversations will appear here.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: colors.onSurfaceVariant)),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 16, 18),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                  );
-                }
-                return ListView.builder(
-                  itemCount: conversations.length,
-                  itemBuilder: (context, index) {
-                    final conversation = conversations[index];
-                    final selected = conversation.id == _currentConversationId;
-                    return ListTile(
-                      selected: selected,
-                      leading: const Icon(Icons.chat_bubble_outline_rounded),
-                      title: Text(conversation.title,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(conversation.subject,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () => _openConversation(conversation),
-                      trailing: IconButton(
-                        tooltip: 'Delete conversation',
-                        icon: const Icon(Icons.delete_outline_rounded),
-                        onPressed: _isLoading
-                            ? null : () => _deleteConversation(conversation),
+                    child: Icon(
+                      Icons.school_rounded,
+                      color: colors.onPrimaryContainer,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'AI Student Assistant',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'YOUR STUDY WORKSPACE',
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                letterSpacing: 1.05,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: FilledButton.icon(
+                onPressed: _isLoading ? null : _startNewChat,
+                icon: const Icon(Icons.add_rounded, size: 19),
+                label: const Text('New chat'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(horizontal: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                child: ListTile(
+                  dense: true,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  leading: Icon(Icons.star_outline_rounded, color: colors.onSurfaceVariant),
+                  title: const Text('My Favourites'),
+                  trailing: Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
+                  onTap: _openFavorites,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 13, 16, 7),
+              child: Text(
+                'STUDY SETUP',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.15,
+                    ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Subject',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  const SizedBox(height: 5),
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedSubject,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.menu_book_outlined, size: 19),
+                      isDense: true,
+                      filled: true,
+                      fillColor: colors.surfaceContainerHighest.withValues(alpha: 0.48),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.5)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.5)),
+                      ),
+                    ),
+                    items: _subjects.map((subject) {
+                      return DropdownMenuItem<String>(
+                        value: subject,
+                        child: Text(subject, overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: _isLoading
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => _selectedSubject = value);
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 13),
+                  Text(
+                    'Study mode',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  const SizedBox(height: 5),
+                  ..._studyModes.entries.map((entry) {
+                    final selected = _selectedStudyMode == entry.key;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Material(
+                        color: selected
+                            ? colors.secondaryContainer.withValues(alpha: 0.72)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(9),
+                        child: ListTile(
+                          dense: true,
+                          visualDensity: const VisualDensity(vertical: -2),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          leading: Icon(
+                            entry.value,
+                            size: 19,
+                            color: selected ? colors.onSecondaryContainer : colors.onSurfaceVariant,
+                          ),
+                          title: Text(
+                            entry.key,
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                  color: selected ? colors.onSecondaryContainer : colors.onSurface,
+                                ),
+                          ),
+                          trailing: selected
+                              ? Icon(Icons.check_rounded, size: 17, color: colors.onSecondaryContainer)
+                              : null,
+                          onTap: _isLoading
+                              ? null
+                              : () => setState(() => _selectedStudyMode = entry.key),
+                        ),
                       ),
                     );
-                  },
-                );
-              },
+                  }),
+                ],
+              ),
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 16, 7),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'RECENT CONVERSATIONS',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.0,
+                          ),
+                    ),
+                  ),
+                  Icon(Icons.history_rounded, size: 16, color: colors.onSurfaceVariant),
+                ],
+              ),
+            ),
+            Expanded(
+              child: StreamBuilder<List<Conversation>>(
+                stream: _conversationService.watchConversations(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Text(
+                          'Could not load history.\n${snapshot.error}',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    );
+                  }
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+
+                  final conversations = snapshot.data ?? [];
+                  if (conversations.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Text(
+                          'Your conversations will appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: colors.onSurfaceVariant),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                    itemCount: conversations.length,
+                    itemBuilder: (context, index) {
+                      final conversation = conversations[index];
+                      final selected = conversation.id == _currentConversationId;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Material(
+                          color: selected
+                              ? colors.primaryContainer.withValues(alpha: 0.55)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          child: ListTile(
+                            dense: true,
+                            visualDensity: const VisualDensity(vertical: -1),
+                            selected: selected,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            leading: Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              size: 19,
+                              color: selected ? colors.primary : colors.onSurfaceVariant,
+                            ),
+                            title: Text(
+                              conversation.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              conversation.subject,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            onTap: () => _openConversation(conversation),
+                            trailing: IconButton(
+                              tooltip: 'Delete conversation',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                              onPressed: _isLoading
+                                  ? null
+                                  : () => _deleteConversation(conversation),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            Divider(height: 1, color: colors.outlineVariant.withValues(alpha: 0.55)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 9, 12, 10),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 17,
+                    backgroundColor: colors.secondaryContainer,
+                    child: Icon(Icons.person_outline_rounded, size: 19, color: colors.onSecondaryContainer),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Student account',
+                          style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          'Signed in',
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Sign out',
+                    onPressed: widget.onSignOut,
+                    icon: const Icon(Icons.logout_rounded, size: 19),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1329,7 +1600,8 @@ $question''';
     );
   }
 
-  // C14: Responsive application layout.
+  // Main workspace: the sidebar owns navigation and study configuration.
+  // The chat toolbar intentionally contains only chat-level controls.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -1338,131 +1610,94 @@ $question''';
       builder: (context, constraints) {
         final screenWidth = constraints.maxWidth;
         final isCompact = screenWidth < 600;
-        final isMedium = screenWidth >= 600 && screenWidth < 900;
-        final contentMaxWidth = screenWidth >= 1200 ? 1100.0 : 1000.0;
+        final showSidebar = screenWidth >= 900;
+        final contentMaxWidth = screenWidth >= 1400 ? 1120.0 : 1000.0;
 
         return Scaffold(
-          drawer: screenWidth < 900
-              ? Drawer(child: SafeArea(child: _buildHistoryPanel()))
+          drawer: !showSidebar
+              ? Drawer(
+                  width: 320,
+                  child: _buildHistoryPanel(),
+                )
               : null,
           appBar: AppBar(
-            leading: screenWidth < 900
-                ? Builder(builder: (context) => IconButton(
-                    tooltip: 'Chat history',
-                    icon: const Icon(Icons.menu_rounded),
-                    onPressed: () => Scaffold.of(context).openDrawer(),
-                  ))
-                : null,
-            title: isCompact
-                ? const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.school_rounded, size: 21),
-                      SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          'AI Student Assistant',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+            leading: !showSidebar
+                ? Builder(
+                    builder: (context) => IconButton(
+                      tooltip: 'Open navigation',
+                      icon: const Icon(Icons.menu_rounded),
+                      onPressed: () => Scaffold.of(context).openDrawer(),
+                    ),
                   )
-                : const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.school_rounded),
-                      SizedBox(width: 8),
-                      Text('AI Student Assistant'),
-                    ],
+                : null,
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showSidebar) ...[
+                  Icon(Icons.school_rounded, size: 21, color: colors.primary),
+                  const SizedBox(width: 9),
+                ],
+                Flexible(
+                  child: Text(
+                    'AI Student Assistant',
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.25,
+                        ),
                   ),
-            centerTitle: true,
+                ),
+              ],
+            ),
+            centerTitle: !showSidebar,
             actions: [
               IconButton(
-                tooltip: 'New Chat',
-                onPressed: _isLoading ? null : _startNewChat,
-                icon: const Icon(Icons.add_comment_outlined),
-              ),
-              // Search and font controls remain directly accessible.
-              IconButton(
-                tooltip: _isSearchVisible
-                    ? 'Close Search'
-                    : 'Search Conversation',
+                tooltip: _isSearchVisible ? 'Close search' : 'Search messages',
                 onPressed: _toggleSearch,
                 icon: Icon(
-                  _isSearchVisible
-                      ? Icons.search_off_rounded
-                      : Icons.search_rounded,
+                  _isSearchVisible ? Icons.search_off_rounded : Icons.search_rounded,
                 ),
               ),
               _buildFontSizeMenu(),
-
-              if (isCompact || isMedium) ...[
-                _buildMoreActionsMenu(),
-              ] else ...[
-                IconButton(
-                  tooltip: 'My Favourites',
-                  onPressed: _openFavorites,
-                  icon: const Icon(Icons.star_rounded),
+              IconButton(
+                tooltip: 'Delete conversation',
+                onPressed: _isLoading ? null : _confirmClearConversation,
+                icon: const Icon(Icons.delete_outline_rounded),
+              ),
+              IconButton(
+                tooltip: widget.isDarkMode ? 'Switch to light mode' : 'Switch to dark mode',
+                onPressed: widget.onToggleTheme,
+                icon: Icon(
+                  widget.isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
                 ),
-                IconButton(
-                  tooltip: 'Clear Conversation',
-                  onPressed: _isLoading ? null : _confirmClearConversation,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-                IconButton(
-                  tooltip: widget.isDarkMode
-                      ? 'Switch to Light Mode'
-                      : 'Switch to Dark Mode',
-                  onPressed: widget.onToggleTheme,
-                  icon: Icon(
-                    widget.isDarkMode
-                        ? Icons.light_mode_rounded
-                        : Icons.dark_mode_rounded,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Sign out',
-                  onPressed: widget.onSignOut,
-                  icon: const Icon(Icons.logout_rounded),
-                ),
-              ],
-              SizedBox(width: isCompact ? 2 : 8),
+              ),
+              SizedBox(width: isCompact ? 2 : 10),
             ],
           ),
           body: Row(
             children: [
-              if (screenWidth >= 900) _buildHistoryPanel(),
+              if (showSidebar) _buildHistoryPanel(),
               Expanded(
                 child: Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: contentMaxWidth),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 4 : (isMedium ? 10 : 16),
-                      ),
-                      child: Column(
-                  children: [
-                    _buildSubjectSelector(),
-                    _buildStudyModeSelector(),
-
-                    // C12: Search field appears when search is opened.
-                    if (_isSearchVisible) _buildConversationSearch(),
-
-                    Divider(
-                      height: 1,
-                      color: colors.outlineVariant.withValues(alpha: 0.5),
-                    ),
-                    Expanded(
-                      child: MediaQuery(
-                        data: MediaQuery.of(context).copyWith(
-                          textScaler: TextScaler.linear(_chatFontScale),
+                    child: Column(
+                      children: [
+                        if (_isSearchVisible) _buildConversationSearch(),
+                        Divider(
+                          height: 1,
+                          color: colors.outlineVariant.withValues(alpha: 0.45),
                         ),
-                        child: _buildMessages(),
-                      ),
-                    ),
-                    _buildComposer(),
-                        ],
-                      ),
+                        Expanded(
+                          child: MediaQuery(
+                            data: MediaQuery.of(context).copyWith(
+                              textScaler: TextScaler.linear(_chatFontScale),
+                            ),
+                            child: _buildMessages(),
+                          ),
+                        ),
+                        _buildComposer(),
+                      ],
                     ),
                   ),
                 ),
